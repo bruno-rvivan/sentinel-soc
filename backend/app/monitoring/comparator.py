@@ -5,6 +5,7 @@ import time
 
 from app.core.config import settings
 from app.monitoring.system import collect_system_snapshot
+from app.monitoring.persistence import persist_difference_events
 
 def collect_snapshot(process_limit: int | None = None, connection_limit: int | None = None) -> dict:
     if process_limit is None or connection_limit is None:
@@ -400,6 +401,11 @@ def run_continuous_monitor(process_limit: int, connection_limit: int, interval: 
             current_snapshot = collect_snapshot(process_limit, connection_limit)
             differences = compare_snapshots(previous_snapshot, current_snapshot)
             print(format_differences(differences))
+            try:
+                inserted, deduplicated = persist_difference_events(differences)
+                print(f"Persistence: {inserted} inserted, {deduplicated} deduplicated")
+            except Exception as exc:
+                print(f"Event persistence failed: {type(exc).__name__}: {exc}")
             previous_snapshot = current_snapshot
         except Exception as exc:
             print(f"Monitoring cycle failed: {type(exc).__name__}: {exc}")

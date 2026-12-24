@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     argp_process_limit: int = 30
     argp_connection_limit: int = 200
+    event_dedup_window_seconds: int = 300
 
     @field_validator("database_url", mode="before")
     @classmethod

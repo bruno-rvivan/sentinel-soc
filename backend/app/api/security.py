@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.models.investigation import Investigation
 from app.models.security_event import SecurityEvent
 from app.monitoring.detections import differences_to_events
+from app.monitoring.persistence import find_duplicate_event, persist_event_data
 
 
 router = APIRouter(prefix="/security", tags=["Security evidence"])
@@ -59,27 +60,35 @@ class InvestigationComplete(BaseModel):
 @router.get("/events", response_model=list[SecurityEventResponse])
 def list_security_events(
     severity: str | None = None,
+    event_type: str | None = None,
+    source: str | None = None,
+    observed_after: datetime | None = None,
+    observed_before: datetime | None = None,
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> list[SecurityEvent]:
     query = db.query(SecurityEvent)
     if severity:
         query = query.filter(SecurityEvent.severity == severity)
-    return query.order_by(SecurityEvent.observed_at.desc()).limit(limit).all()
+    if event_type:
+        query = query.filter(SecurityEvent.event_type == event_type)
+    if source:
+        query = query.filter(SecurityEvent.source == source)
+    if observed_after:
+        query = query.filter(SecurityEvent.observed_at >= observed_after)
+    if observed_before:
+        query = query.filter(SecurityEvent.observed_at <= observed_before)
+    return query.order_by(SecurityEvent.observed_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/events", response_model=SecurityEventResponse, status_code=status.HTTP_201_CREATED)
 def create_security_event(payload: SecurityEventCreate, db: Session = Depends(get_db)) -> SecurityEvent:
-    for existing in db.query(SecurityEvent).filter(
-        SecurityEvent.event_type == payload.event_type,
-        SecurityEvent.source == payload.source,
-        SecurityEvent.title == payload.title,
-    ).all():
-        if existing.details == payload.details:
-            return existing
-    event = SecurityEvent(**payload.model_dump())
-    db.add(event)
+    event_data = payload.model_dump()
+    created, event = persist_event_data(db, event_data)
     db.commit()
+    if event is None:
+        raise HTTPException(status_code=500, detail="Failed to persist security event")
     db.refresh(event)
     return event
 
