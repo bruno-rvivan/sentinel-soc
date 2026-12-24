@@ -194,11 +194,12 @@ def compare_snapshots(snapshot1: dict, snapshot2: dict) -> dict:
     identities1 = set(processes1_by_identity)
     identities2 = set(processes2_by_identity)
 
-    result["Processes"]["started"] = [
-        processes2_by_identity[identity]
-        for identity in sorted(identities2 - identities1)
-    ]
-    if process_comparison_status == "complete":
+    if process_status1 == "complete":
+        result["Processes"]["started"] = [
+            processes2_by_identity[identity]
+            for identity in sorted(identities2 - identities1)
+        ]
+    if process_status2 == "complete":
         result["Processes"]["disappeared"] = [
             processes1_by_identity[identity]
             for identity in sorted(identities1 - identities2)
@@ -261,11 +262,12 @@ def compare_snapshots(snapshot1: dict, snapshot2: dict) -> dict:
     identities1 = set(connections1_by_identity)
     identities2 = set(connections2_by_identity)
 
-    result["Network"]["new"] = [
-        connections2_by_identity[identity]
-        for identity in identities2 - identities1
-    ]
-    if connection_comparison_status == "complete":
+    if connection_status1 == "complete":
+        result["Network"]["new"] = [
+            connections2_by_identity[identity]
+            for identity in identities2 - identities1
+        ]
+    if connection_status2 == "complete":
         result["Network"]["disappeared"] = [
             connections1_by_identity[identity]
             for identity in identities1 - identities2
@@ -309,10 +311,9 @@ def format_differences(differences: dict) -> str:
         "status_changed",
     ))
 
-    if not process_changes and not network_changes:
-        return "Nenhuma diferenca encontrada."
-
     sections = []
+    if not process_changes and not network_changes:
+        sections.append("Nenhuma diferenca encontrada.")
     if process_changes:
         process_lines = ["Processes"]
         for label in ("started", "disappeared"):
@@ -376,13 +377,8 @@ def comparator(
     return differences
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Continuous Sentinel snapshot monitor")
-    parser.add_argument("--process-limit", type=int, default=settings.argp_process_limit)
-    parser.add_argument("--connection-limit", type=int, default=settings.argp_connection_limit)
-    parser.add_argument("--interval", type=int, default=settings.monitoring_interval)
-    args = parser.parse_args()
-
+def run_continuous_monitor(process_limit: int, connection_limit: int, interval: int) -> None:
+    """Run the shared continuous snapshot monitoring loop until a stop signal."""
     stop_requested = False
 
     def request_stop(_signum, _frame) -> None:
@@ -393,17 +389,37 @@ def main():
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
 
-    previous_snapshot = collect_snapshot(args.process_limit, args.connection_limit)
+    previous_snapshot = collect_snapshot(process_limit, connection_limit)
     print("Initial snapshot collected.")
 
     while not stop_requested:
-        time.sleep(args.interval)
+        time.sleep(interval)
         if stop_requested:
             break
-        current_snapshot = collect_snapshot(args.process_limit, args.connection_limit)
-        differences = compare_snapshots(previous_snapshot, current_snapshot)
-        print(format_differences(differences))
-        previous_snapshot = current_snapshot
+        try:
+            current_snapshot = collect_snapshot(process_limit, connection_limit)
+            differences = compare_snapshots(previous_snapshot, current_snapshot)
+            print(format_differences(differences))
+            previous_snapshot = current_snapshot
+        except Exception as exc:
+            print(f"Monitoring cycle failed: {type(exc).__name__}: {exc}")
+
+
+def positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be greater than zero")
+    return parsed
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Continuous Sentinel snapshot monitor")
+    parser.add_argument("--process-limit", type=positive_int, default=settings.argp_process_limit)
+    parser.add_argument("--connection-limit", type=positive_int, default=settings.argp_connection_limit)
+    parser.add_argument("--interval", type=positive_int, default=settings.monitoring_interval)
+    args = parser.parse_args()
+    run_continuous_monitor(args.process_limit, args.connection_limit, args.interval)
+
 
 if __name__ == "__main__":
     main()

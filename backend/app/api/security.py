@@ -46,6 +46,8 @@ class InvestigationResponse(BaseModel):
     summary: str | None
     created_at: datetime
     completed_at: datetime | None
+    confirmed_by: str | None
+    confirmed_at: datetime | None
 
 
 class InvestigationComplete(BaseModel):
@@ -128,6 +130,8 @@ def complete_investigation(
     investigation.status = "completed"
     investigation.summary = payload.summary
     investigation.completed_at = datetime.now().astimezone()
+    investigation.confirmed_by = payload.confirmed_by
+    investigation.confirmed_at = datetime.now().astimezone()
     db.commit()
     db.refresh(investigation)
     return investigation

@@ -27,7 +27,12 @@ def differences_to_events(differences: dict) -> list[dict]:
                 f"Process started: {process.get('name') or 'unknown'}",
                 "informational",
                 "A process appeared between the two snapshots.",
-                {"pid": process.get("pid"), "name": process.get("name"), "executable": process.get("executable")},
+                {
+                    "pid": process.get("pid"),
+                    "name": process.get("name"),
+                    "executable": process.get("executable"),
+                    "create_time": process.get("create_time"),
+                },
             )
         )
 
@@ -80,6 +85,8 @@ def differences_to_events(differences: dict) -> list[dict]:
         )
 
     for connection in network.get("new", []):
+        connection_details = dict(connection)
+        connection_details.pop("collected_at", None)
         events.append(
             _event(
                 "network_connection_new",
@@ -87,11 +94,13 @@ def differences_to_events(differences: dict) -> list[dict]:
                 "New network connection observed",
                 "medium",
                 "A network connection appeared between the two snapshots.",
-                connection,
+                connection_details,
             )
         )
 
     for connection in network.get("disappeared", []):
+        connection_details = dict(connection)
+        connection_details.pop("collected_at", None)
         events.append(
             _event(
                 "network_connection_disappeared",
@@ -99,7 +108,7 @@ def differences_to_events(differences: dict) -> list[dict]:
                 "Network connection disappeared",
                 "informational",
                 "A network connection from the previous snapshot is no longer present.",
-                connection,
+                connection_details,
             )
         )
 

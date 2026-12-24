@@ -4,6 +4,9 @@ from app.monitoring.comparator import (
     format_processes,
 )
 from app.monitoring.detections import differences_to_events
+from app.monitoring.comparator import positive_int
+import argparse
+import pytest
 
 
 def test_format_processes_prints_pid_and_name():
@@ -67,7 +70,7 @@ def test_compare_snapshots_tracks_process_status_changes():
     assert change["current_status"] == "sleeping"
 
 
-def test_compare_snapshots_does_not_confirm_disappeared_processes_when_partial():
+def test_compare_snapshots_blocks_started_but_confirms_disappeared_with_complete_current():
     differences = compare_snapshots(
         {
             "process_collection_status": "partial",
@@ -79,8 +82,8 @@ def test_compare_snapshots_does_not_confirm_disappeared_processes_when_partial()
         },
     )
 
-    assert differences["Processes"]["started"]
-    assert differences["Processes"]["disappeared"] == []
+    assert differences["Processes"]["started"] == []
+    assert len(differences["Processes"]["disappeared"]) == 1
     assert (
         differences["Metadata"]["process_comparison_status"] == "partial"
     )
@@ -121,5 +124,96 @@ def test_partial_process_collection_prevents_disappeared_confirmation():
         },
     )
 
-    assert differences["Processes"]["disappeared"] == []
+    assert len(differences["Processes"]["disappeared"]) == 1
     assert differences["Metadata"]["process_comparison_status"] == "partial"
+
+
+def test_partial_previous_process_collection_prevents_started_confirmation():
+    differences = compare_snapshots(
+        {
+            "process_collection_status": "partial",
+            "processes": [],
+        },
+        {
+            "process_collection_status": "complete",
+            "processes": [{"pid": 208, "name": "code", "create_time": "t2"}],
+        },
+    )
+
+    assert differences["Processes"]["started"] == []
+    assert differences["Metadata"]["process_comparison_status"] == "partial"
+
+
+def test_partial_current_process_collection_prevents_disappeared_confirmation():
+    differences = compare_snapshots(
+        {
+            "process_collection_status": "complete",
+            "processes": [{"pid": 1, "name": "old", "create_time": "t1"}],
+        },
+        {
+            "process_collection_status": "partial",
+            "processes": [],
+        },
+    )
+
+    assert differences["Processes"]["disappeared"] == []
+
+
+def test_partial_previous_connection_collection_prevents_new_confirmation():
+    differences = compare_snapshots(
+        {
+            "connection_collection_status": "partial",
+            "network_connections": [],
+        },
+        {
+            "connection_collection_status": "complete",
+            "network_connections": [
+                {
+                    "pid": 208,
+                    "family": "AF_INET",
+                    "type": "SOCK_STREAM",
+                    "local_address": "127.0.0.1:3000",
+                    "remote_address": None,
+                }
+            ],
+        },
+    )
+
+    assert differences["Network"]["new"] == []
+    assert differences["Metadata"]["connection_comparison_status"] == "partial"
+
+
+def test_format_differences_always_shows_collection_metadata():
+    output = format_differences(
+        {
+            "Processes": {
+                "started": [],
+                "disappeared": [],
+                "status_changed": [],
+                "name_changed": [],
+                "exe_changed": [],
+                "identity_warnings": [],
+            },
+            "Network": {
+                "new": [],
+                "disappeared": [],
+                "status_changed": [],
+            },
+            "Metadata": {
+                "previous_timestamp": "2026-12-24T19:00:00Z",
+                "current_timestamp": "2026-12-24T19:01:00Z",
+                "process_comparison_status": "complete",
+                "connection_comparison_status": "failed",
+            },
+        }
+    )
+
+    assert "Nenhuma diferenca encontrada." in output
+    assert "connection_comparison_status" in output
+    assert '"failed"' in output
+
+
+def test_positive_int_rejects_non_positive_values():
+    assert positive_int("1") == 1
+    with pytest.raises(argparse.ArgumentTypeError):
+        positive_int("0")

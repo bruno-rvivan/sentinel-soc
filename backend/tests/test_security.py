@@ -8,7 +8,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api.security import (
     InvestigationCreate,
+    InvestigationComplete,
     SecurityEventCreate,
+    complete_investigation,
     create_investigation,
     create_security_event,
 )
@@ -74,3 +76,29 @@ def test_investigation_accepts_existing_event(db):
         db,
     )
     assert investigation.events == [event]
+
+
+def test_investigation_confirmation_is_persisted(db):
+    event = create_security_event(event_payload(), db)
+    investigation = create_investigation(
+        InvestigationCreate(
+            title="Test",
+            question="Is this relevant?",
+            event_ids=[event.id],
+        ),
+        db,
+    )
+
+    completed = complete_investigation(
+        investigation.id,
+        InvestigationComplete(
+            summary="Reviewed locally",
+            confirmed=True,
+            confirmed_by="Bruno",
+        ),
+        db,
+    )
+
+    assert completed.status == "completed"
+    assert completed.confirmed_by == "Bruno"
+    assert completed.confirmed_at is not None
