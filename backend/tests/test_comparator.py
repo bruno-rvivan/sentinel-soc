@@ -3,6 +3,7 @@ from app.monitoring.comparator import (
     format_differences,
     format_processes,
 )
+from app.monitoring.detections import differences_to_events
 
 
 def test_format_processes_prints_pid_and_name():
@@ -83,3 +84,26 @@ def test_compare_snapshots_does_not_confirm_disappeared_processes_when_partial()
     assert (
         differences["Metadata"]["process_comparison_status"] == "partial"
     )
+
+
+def test_deterministic_detection_turns_changes_into_events():
+    differences = compare_snapshots(
+        {"processes": [], "network_connections": []},
+        {
+            "processes": [{"pid": 208, "name": "code", "create_time": "t2"}],
+            "network_connections": [
+                {
+                    "pid": 208,
+                    "family": "AF_INET",
+                    "type": "SOCK_STREAM",
+                    "local_address": "127.0.0.1:3000",
+                    "remote_address": None,
+                }
+            ],
+        },
+    )
+
+    events = differences_to_events(differences)
+
+    assert any(event["event_type"] == "process_started" for event in events)
+    assert any(event["event_type"] == "network_connection_new" for event in events)

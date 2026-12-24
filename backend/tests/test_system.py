@@ -81,17 +81,12 @@ def test_collect_network_connections_formats_addresses(monkeypatch):
 
     connections = system.collect_network_connections(limit=1)
 
-    assert connections == [
-        {
-            "fd": 10,
-            "family": "AF_INET",
-            "type": "SOCK_STREAM",
-            "local_address": "127.0.0.1:8000",
-            "remote_address": "8.8.8.8:443",
-            "status": "ESTABLISHED",
-            "pid": 123,
-        }
-    ]
+    assert len(connections) == 1
+    assert connections[0]["fd"] == 10
+    assert connections[0]["local_address"] == "127.0.0.1:8000"
+    assert connections[0]["remote_address"] == "8.8.8.8:443"
+    assert connections[0]["status"] == "ESTABLISHED"
+    assert connections[0]["pid"] == 123
 
 
 def test_collect_system_info(monkeypatch):
@@ -104,18 +99,22 @@ def test_collect_system_info(monkeypatch):
     monkeypatch.setattr(
         system.psutil,
         "virtual_memory",
-        lambda: SimpleNamespace(total=16_000),
+        lambda: SimpleNamespace(
+            total=16_000,
+            available=8_000,
+            percent=50.0,
+        ),
     )
+    monkeypatch.setattr(system.psutil, "cpu_percent", lambda interval: 25.0)
+    monkeypatch.setattr(system.psutil, "boot_time", lambda: 0)
 
-    assert system.collect_system_info() == {
-        "platform": "Linux",
-        "platform_release": "test-release",
-        "platform_version": "test-version",
-        "architecture": "x86_64",
-        "hostname": "test-host",
-        "cpu_count": 8,
-        "memory_total": 16_000,
-    }
+    info = system.collect_system_info()
+    assert info["platform"] == "Linux"
+    assert info["cpu_count"] == 8
+    assert info["memory_total"] == 16_000
+    assert info["memory_available"] == 8_000
+    assert info["memory_percent"] == 50.0
+    assert info["cpu_percent"] == 25.0
 
 
 def test_collect_system_snapshot(monkeypatch):

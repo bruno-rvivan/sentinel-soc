@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Query
 
+from app.core.config import settings
 from app.monitoring.system import collect_system_snapshot
 
 

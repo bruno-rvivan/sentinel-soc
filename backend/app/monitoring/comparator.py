@@ -5,12 +5,15 @@ import time
 from app.core.config import settings
 from app.monitoring.system import collect_system_snapshot
 
-def collect_snapshot() -> dict:
-    parser = argparse.ArgumentParser(description="Read-only local system snapshot for Sentinel")
-    parser.add_argument("--process-limit", type=int, default=settings.argp_process_limit)
-    parser.add_argument("--connection-limit", type=int, default=settings.argp_connection_limit)
-    args = parser.parse_args()
-    snapshot = collect_system_snapshot(args.process_limit, args.connection_limit)
+def collect_snapshot(process_limit: int | None = None, connection_limit: int | None = None) -> dict:
+    if process_limit is None or connection_limit is None:
+        parser = argparse.ArgumentParser(description="Read-only local system snapshot for Sentinel")
+        parser.add_argument("--process-limit", type=int, default=settings.argp_process_limit)
+        parser.add_argument("--connection-limit", type=int, default=settings.argp_connection_limit)
+        args = parser.parse_args()
+        process_limit = args.process_limit
+        connection_limit = args.connection_limit
+    snapshot = collect_system_snapshot(process_limit, connection_limit)
     return snapshot
 
 
@@ -22,17 +25,6 @@ def snapshot_summary(snapshot: dict) -> dict:
         "connection_count": len(snapshot.get("network_connections", [])),
     }
 
-def main():
-    while True:
-        print("Collecting system snapshot...")
-        snapshot = collect_snapshot()
-        print(json.dumps(snapshot, indent=2, ensure_ascii=False))
-        print("Snapshot collected successfully.")
-        wait_time = settings.monitoring_interval
-        print("Snapshot summary:")
-        print(json.dumps(snapshot_summary(snapshot), indent=2, ensure_ascii=False))
-        print(f"Waiting for {wait_time} seconds before the next snapshot...")
-        time.sleep(wait_time)
 
 
 def format_processes(processes: list[dict]) -> str:
@@ -356,18 +348,33 @@ def format_differences(differences: dict) -> str:
     return "\n\n".join(sections)
 
 
-def comparator(snapshot1: dict | None = None, snapshot2: dict | None = None) -> dict:
+def comparator(
+    snapshot1: dict | None = None,
+    snapshot2: dict | None = None,
+    process_limit: int | None = None,
+    connection_limit: int | None = None,
+) -> dict:
     """Compare two snapshots, collecting them when arguments are omitted."""
     if snapshot1 is None:
-        snapshot1 = collect_snapshot()
+        snapshot1 = collect_snapshot(process_limit, connection_limit)
+        summary1 = snapshot_summary(snapshot1)
+        print("Snapshot 1 summary:")
+        print(json.dumps(summary1, indent=2, ensure_ascii=False))
         time.sleep(settings.monitoring_interval)
     if snapshot2 is None:
-        snapshot2 = collect_snapshot()
+        snapshot2 = collect_snapshot(process_limit, connection_limit)
+        summary2 = snapshot_summary(snapshot2)
+        print("Snapshot 2 summary:")
+        print(json.dumps(summary2, indent=2, ensure_ascii=False))
     differences = compare_snapshots(snapshot1, snapshot2)
     print(format_differences(differences))
     return differences
 
 
+def main():
+    print("\nCollecting and comparing snapshots...")
+    differences = comparator()
+    print(json.dumps(differences, indent=2, ensure_ascii=False))
+
 if __name__ == "__main__":
-    print("Running comparator...")
-    comparator()
+    main()

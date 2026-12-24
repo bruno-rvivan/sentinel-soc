@@ -25,13 +25,5 @@ def snapshot_summary(snapshot: dict) -> dict:
     }
 
 if __name__ == "__main__":
-    while True:
-        print("Collecting system snapshot...")
-        main()
-        wait_time = settings.monitoring_interval
-        print("Snapshot summary:")
-        snapshot = collect_system_snapshot(settings.argp_process_limit, settings.argp_connection_limit)
-        summary = snapshot_summary(snapshot)
-        print(json.dumps(summary, indent=2, ensure_ascii=False))
-        print(f"Waiting for {wait_time} seconds before the next snapshot...")
-        time.sleep(wait_time)
+    print("Collecting system snapshot...")
+    main()
