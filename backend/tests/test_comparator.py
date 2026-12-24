@@ -107,3 +107,19 @@ def test_deterministic_detection_turns_changes_into_events():
 
     assert any(event["event_type"] == "process_started" for event in events)
     assert any(event["event_type"] == "network_connection_new" for event in events)
+
+
+def test_partial_process_collection_prevents_disappeared_confirmation():
+    differences = compare_snapshots(
+        {
+            "process_collection_status": "partial",
+            "processes": [{"pid": 1, "name": "old", "create_time": "t1"}],
+        },
+        {
+            "process_collection_status": "complete",
+            "processes": [],
+        },
+    )
+
+    assert differences["Processes"]["disappeared"] == []
+    assert differences["Metadata"]["process_comparison_status"] == "partial"

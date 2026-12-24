@@ -51,6 +51,7 @@ class InvestigationResponse(BaseModel):
 class InvestigationComplete(BaseModel):
     summary: str = Field(min_length=1, max_length=4000)
     confirmed: bool = False
+    confirmed_by: str | None = Field(default=None, max_length=120)
 
 
 @router.get("/events", response_model=list[SecurityEventResponse])
@@ -67,6 +68,13 @@ def list_security_events(
 
 @router.post("/events", response_model=SecurityEventResponse, status_code=status.HTTP_201_CREATED)
 def create_security_event(payload: SecurityEventCreate, db: Session = Depends(get_db)) -> SecurityEvent:
+    for existing in db.query(SecurityEvent).filter(
+        SecurityEvent.event_type == payload.event_type,
+        SecurityEvent.source == payload.source,
+        SecurityEvent.title == payload.title,
+    ).all():
+        if existing.details == payload.details:
+            return existing
     event = SecurityEvent(**payload.model_dump())
     db.add(event)
     db.commit()
@@ -76,7 +84,15 @@ def create_security_event(payload: SecurityEventCreate, db: Session = Depends(ge
 
 @router.post("/investigations", response_model=InvestigationResponse, status_code=status.HTTP_201_CREATED)
 def create_investigation(payload: InvestigationCreate, db: Session = Depends(get_db)) -> Investigation:
-    events = db.query(SecurityEvent).filter(SecurityEvent.id.in_(payload.event_ids)).all() if payload.event_ids else []
+    unique_event_ids = list(dict.fromkeys(payload.event_ids))
+    events = db.query(SecurityEvent).filter(SecurityEvent.id.in_(unique_event_ids)).all() if unique_event_ids else []
+    found_ids = {event.id for event in events}
+    missing_ids = [event_id for event_id in unique_event_ids if event_id not in found_ids]
+    if missing_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown security event IDs: {', '.join(str(item) for item in missing_ids)}",
+        )
     investigation = Investigation(title=payload.title, question=payload.question, status="pending")
     investigation.events = events
     db.add(investigation)
@@ -103,6 +119,11 @@ def complete_investigation(
         raise HTTPException(
             status_code=409,
             detail="Human confirmation is required to complete this investigation",
+        )
+    if not payload.confirmed_by:
+        raise HTTPException(
+            status_code=422,
+            detail="confirmed_by is required when confirmed=true",
         )
     investigation.status = "completed"
     investigation.summary = payload.summary

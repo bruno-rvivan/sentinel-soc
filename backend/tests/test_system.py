@@ -89,6 +89,36 @@ def test_collect_network_connections_formats_addresses(monkeypatch):
     assert connections[0]["pid"] == 123
 
 
+def test_collect_network_connections_reports_access_denied(monkeypatch):
+    def denied(kind):
+        raise system.psutil.AccessDenied()
+
+    monkeypatch.setattr(system.psutil, "net_connections", denied)
+
+    connections, status = system.collect_network_connections_with_status(limit=10)
+
+    assert connections == []
+    assert status == "failed"
+
+
+def test_collect_processes_reports_partial_when_process_access_fails(monkeypatch):
+    class InaccessibleProcess:
+        @property
+        def info(self):
+            raise system.psutil.AccessDenied()
+
+    monkeypatch.setattr(
+        system.psutil,
+        "process_iter",
+        lambda attrs: iter([InaccessibleProcess()]),
+    )
+
+    processes, status = system.collect_processes_with_status(limit=100)
+
+    assert processes == []
+    assert status == "partial"
+
+
 def test_collect_system_info(monkeypatch):
     monkeypatch.setattr(system.platform, "system", lambda: "Linux")
     monkeypatch.setattr(system.platform, "release", lambda: "test-release")
@@ -119,13 +149,13 @@ def test_collect_system_info(monkeypatch):
 
 def test_collect_system_snapshot(monkeypatch):
     collect_system_info = Mock(return_value={"platform": "Linux"})
-    collect_processes = Mock(return_value=[{"pid": 1}])
-    collect_network_connections = Mock(return_value=[{"fd": 10}])
+    collect_processes = Mock(return_value=([{"pid": 1}], "complete"))
+    collect_network_connections = Mock(return_value=([], "complete"))
     monkeypatch.setattr(system, "collect_system_info", collect_system_info)
-    monkeypatch.setattr(system, "collect_processes", collect_processes)
+    monkeypatch.setattr(system, "collect_processes_with_status", collect_processes)
     monkeypatch.setattr(
         system,
-        "collect_network_connections",
+        "collect_network_connections_with_status",
         collect_network_connections,
     )
 
@@ -134,13 +164,14 @@ def test_collect_system_snapshot(monkeypatch):
         connection_limit=7,
     )
 
-    assert snapshot == {
-        "system_info": {"platform": "Linux"},
-        "processes": [{"pid": 1}],
-        "network_connections": [{"fd": 10}],
-    }
-    collect_processes.assert_called_once_with(limit=5)
-    collect_network_connections.assert_called_once_with(limit=7)
+    assert snapshot["system_info"] == {"platform": "Linux"}
+    assert snapshot["processes"] == [{"pid": 1}]
+    assert snapshot["network_connections"] == []
+    assert snapshot["process_collection_status"] == "complete"
+    assert snapshot["connection_collection_status"] == "complete"
+    assert snapshot["collection_status"]["process"] == "complete"
+    collect_processes.assert_called_once_with(5)
+    collect_network_connections.assert_called_once_with(7)
 
 
 def test_system_snapshot_endpoint(monkeypatch):

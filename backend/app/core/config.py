@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,5 +26,17 @@ class Settings(BaseSettings):
 
     argp_process_limit: int = 30
     argp_connection_limit: int = 200
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def resolve_relative_sqlite_url(cls, value):
+        if isinstance(value, str) and value.startswith("sqlite:///"):
+            database = value.removeprefix("sqlite:///")
+            if database not in (":memory:", ""):
+                path = Path(database).expanduser()
+                if not path.is_absolute():
+                    path = (BACKEND_DIR / path).resolve()
+                return f"sqlite:///{path.as_posix()}"
+        return value
 
 settings = Settings()

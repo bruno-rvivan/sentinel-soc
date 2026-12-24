@@ -1,5 +1,6 @@
 import argparse
 import json
+import signal
 import time
 
 from app.core.config import settings
@@ -66,6 +67,10 @@ def format_value(key: str, value) -> str:
 def _get_collection_status(snapshot: dict, group: str) -> str:
     """Get an explicit collection status, defaulting to complete."""
     collection_status = snapshot.get("collection_status")
+    if isinstance(collection_status, dict):
+        status = collection_status.get(group) or collection_status.get(f"{group}_collection_status")
+        if status:
+            return str(status).lower()
     if isinstance(collection_status, str):
         return collection_status.lower()
 
@@ -372,9 +377,33 @@ def comparator(
 
 
 def main():
-    print("\nCollecting and comparing snapshots...")
-    differences = comparator()
-    print(json.dumps(differences, indent=2, ensure_ascii=False))
+    parser = argparse.ArgumentParser(description="Continuous Sentinel snapshot monitor")
+    parser.add_argument("--process-limit", type=int, default=settings.argp_process_limit)
+    parser.add_argument("--connection-limit", type=int, default=settings.argp_connection_limit)
+    parser.add_argument("--interval", type=int, default=settings.monitoring_interval)
+    args = parser.parse_args()
+
+    stop_requested = False
+
+    def request_stop(_signum, _frame) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+        print("\nStopping Sentinel monitoring...")
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+
+    previous_snapshot = collect_snapshot(args.process_limit, args.connection_limit)
+    print("Initial snapshot collected.")
+
+    while not stop_requested:
+        time.sleep(args.interval)
+        if stop_requested:
+            break
+        current_snapshot = collect_snapshot(args.process_limit, args.connection_limit)
+        differences = compare_snapshots(previous_snapshot, current_snapshot)
+        print(format_differences(differences))
+        previous_snapshot = current_snapshot
 
 if __name__ == "__main__":
     main()

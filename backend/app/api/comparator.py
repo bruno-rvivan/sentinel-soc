@@ -34,6 +34,13 @@ def compare_snapshots(
     )
     if persist:
         for event_data in differences_to_events(differences):
+            existing = db.query(SecurityEvent).filter(
+                SecurityEvent.event_type == event_data["event_type"],
+                SecurityEvent.source == event_data["source"],
+                SecurityEvent.title == event_data["title"],
+            ).all()
+            if any(event.details == event_data["details"] for event in existing):
+                continue
             db.add(SecurityEvent(**event_data))
         db.commit()
     return differences
