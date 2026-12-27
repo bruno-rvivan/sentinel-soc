@@ -20,6 +20,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+
     process_limit: int = 100
     connection_limit: int = 200
     monitoring_interval: int = 30  # segundos
