@@ -1,3 +1,5 @@
+import os
+import re
 import psutil
 import platform
 import typing as t
@@ -21,7 +23,32 @@ def format_adress(value: t.Any) -> str | None:
     return format_address(value)
 
 
-def _collect_processes(limit: int) -> tuple[list[dict], str]:
+SECRET_ARGUMENT = re.compile(
+    r"((?:password|passwd|token|secret|api[-_]?key)[\w-]*(?:=|\s+))\S+|(://[^/\s:@]+:)[^@\s]+(?=@)", re.I
+)
+
+
+def redact(command: str) -> str:
+    """Hide obvious credentials before a command line is stored."""
+    return SECRET_ARGUMENT.sub(lambda m: (m.group(1) or m.group(2)) + "***", command)
+
+
+def _optional(proc, attribute: str):
+    """Read a protected field; being denied must not hide the whole process."""
+    try:
+        return getattr(proc, attribute)() if hasattr(proc, attribute) else None
+    except (psutil.AccessDenied, psutil.ZombieProcess):
+        return None
+
+
+def _exe_deleted(pid: int) -> bool:
+    try:
+        return os.readlink(f"/proc/{pid}/exe").endswith(" (deleted)")
+    except OSError:
+        return False
+
+
+def _collect_processes(limit: int | None) -> tuple[list[dict], str]:
     processes = []
     inaccessible_count = 0
     attrs = ["pid", "name", "status", "cpu_percent", "memory_percent", "create_time", "ppid", "username"]
@@ -31,6 +58,7 @@ def _collect_processes(limit: int) -> tuple[list[dict], str]:
             try:
                 info = proc.info
                 create_time = info.get("create_time")
+                cmdline = _optional(proc, "cmdline")
                 processes.append({
                     "pid": info.get("pid"),
                     "name": info.get("name"),
@@ -40,10 +68,14 @@ def _collect_processes(limit: int) -> tuple[list[dict], str]:
                     "create_time": datetime.datetime.fromtimestamp(create_time, tz=timezone.utc).isoformat() if create_time else None,
                     "ppid": info.get("ppid"),
                     "username": info.get("username"),
-                    "executable": proc.exe() if hasattr(proc, "exe") and hasattr(proc, "is_running") and proc.is_running() else None,
+                    "executable": _optional(proc, "exe") or None,
+                    "cmdline": redact(" ".join(cmdline))[:500] if cmdline else None,
+                    "exe_deleted": _exe_deleted(info.get("pid")),
                     "collected_at": datetime.datetime.now(timezone.utc).isoformat(),
                 })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.TimeoutExpired):
+            except psutil.NoSuchProcess:
+                continue  # exited during the scan: normal, not a partial collection
+            except (psutil.AccessDenied, psutil.TimeoutExpired):
                 inaccessible_count += 1
                 continue
     except (psutil.AccessDenied, psutil.Error):
@@ -51,7 +83,7 @@ def _collect_processes(limit: int) -> tuple[list[dict], str]:
     processes.sort(key=lambda x: x["cpu_percent"] or 0.0, reverse=True)
     if inaccessible_count:
         return processes[:limit], "partial"
-    if len(processes) > limit:
+    if limit is not None and len(processes) > limit:
         return processes[:limit], "truncated"
     return processes, "complete"
 
@@ -104,7 +136,7 @@ def collect_network_connections_with_status(limit: int = settings.connection_lim
             "pid": conn.pid,
             "collected_at": datetime.datetime.now(timezone.utc).isoformat(),
         })
-    if len(formatted) > limit:
+    if limit is not None and len(formatted) > limit:
         return formatted[:limit], "truncated"
     return formatted, "complete"
 
@@ -126,7 +158,7 @@ def collect_system_info() -> dict:
     }
 
 
-def collect_system_snapshot(process_limit: int = 100, connection_limit: int = 200, monitoring_interval: int = 30) -> dict:
+def collect_system_snapshot(process_limit: int | None = 100, connection_limit: int | None = 200, monitoring_interval: int = 30) -> dict:
     """Collect a snapshot of the system, including processes and network connections."""
     processes, process_status = collect_processes_with_status(process_limit)
     connections, connection_status = collect_network_connections_with_status(connection_limit)

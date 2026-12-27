@@ -35,8 +35,10 @@ def find_duplicate_event(db: Session, event_data: dict, window_seconds: int | No
     return None
 
 
-def persist_event_data(db: Session, event_data: dict) -> tuple[bool, SecurityEvent | None]:
-    existing = find_duplicate_event(db, event_data)
+def persist_event_data(
+    db: Session, event_data: dict, window_seconds: int | None = None
+) -> tuple[bool, SecurityEvent | None]:
+    existing = find_duplicate_event(db, event_data, window_seconds)
     if existing is not None:
         return False, existing
     event = SecurityEvent(**event_data)
@@ -45,13 +47,13 @@ def persist_event_data(db: Session, event_data: dict) -> tuple[bool, SecurityEve
     return True, event
 
 
-def persist_event_dicts(event_dicts: list[dict]) -> tuple[int, int]:
+def persist_event_dicts(event_dicts: list[dict], window_seconds: int | None = None) -> tuple[int, int]:
     db = SessionLocal()
     try:
         inserted = 0
         deduplicated = 0
         for event_data in event_dicts:
-            created, _event = persist_event_data(db, event_data)
+            created, _event = persist_event_data(db, event_data, window_seconds)
             if created:
                 inserted += 1
             else:

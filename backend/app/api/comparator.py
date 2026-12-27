@@ -20,8 +20,8 @@ class ComparatorRequest(BaseModel):
 @router.post("/compare")
 def compare_snapshots(
     request: ComparatorRequest = ComparatorRequest(),
-    process_limit: int = Query(default=settings.process_limit, ge=1, le=500),
-    connection_limit: int = Query(default=settings.connection_limit, ge=1, le=1000),
+    process_limit: int | None = Query(default=None, ge=1),
+    connection_limit: int | None = Query(default=None, ge=1),
     persist: bool = False,
     db: Session = Depends(get_db),
 ) -> dict:

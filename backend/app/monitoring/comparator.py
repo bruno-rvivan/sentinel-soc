@@ -5,18 +5,14 @@ import time
 
 from app.core.config import settings
 from app.monitoring.system import collect_system_snapshot
-from app.monitoring.persistence import persist_difference_events
+from app.monitoring.persistence import persist_difference_events, persist_event_dicts
+from app.detection.rules import detect
+
+ALERT_DEDUP_SECONDS = 24 * 60 * 60
 
 def collect_snapshot(process_limit: int | None = None, connection_limit: int | None = None) -> dict:
-    if process_limit is None or connection_limit is None:
-        parser = argparse.ArgumentParser(description="Read-only local system snapshot for Sentinel")
-        parser.add_argument("--process-limit", type=int, default=settings.argp_process_limit)
-        parser.add_argument("--connection-limit", type=int, default=settings.argp_connection_limit)
-        args = parser.parse_args()
-        process_limit = args.process_limit
-        connection_limit = args.connection_limit
-    snapshot = collect_system_snapshot(process_limit, connection_limit)
-    return snapshot
+    """Collect a snapshot; without limits everything is collected, so it can be compared."""
+    return collect_system_snapshot(process_limit, connection_limit)
 
 
 def snapshot_summary(snapshot: dict) -> dict:
@@ -229,7 +225,7 @@ def compare_snapshots(snapshot1: dict, snapshot2: dict) -> dict:
             )
         previous_executable = previous.get("executable")
         current_executable = current.get("executable")
-        if previous_executable != current_executable:
+        if previous_executable and current_executable and previous_executable != current_executable:
             result["Processes"]["exe_changed"].append(
                 {
                     "pid": current.get("pid"),
@@ -378,7 +374,17 @@ def comparator(
     return differences
 
 
-def run_continuous_monitor(process_limit: int, connection_limit: int, interval: int) -> None:
+def run_detection(snapshot: dict, differences: dict | None = None) -> None:
+    alerts = detect(snapshot, differences, settings.detection_allowlist)
+    try:
+        inserted, _repeated = persist_event_dicts(alerts, ALERT_DEDUP_SECONDS)
+        if inserted:
+            print(f"Detection: {inserted} new alert(s)")
+    except Exception as exc:
+        print(f"Alert persistence failed: {type(exc).__name__}: {exc}")
+
+
+def run_continuous_monitor(process_limit: int | None, connection_limit: int | None, interval: int) -> None:
     """Run the shared continuous snapshot monitoring loop until a stop signal."""
     stop_requested = False
 
@@ -392,6 +398,7 @@ def run_continuous_monitor(process_limit: int, connection_limit: int, interval: 
 
     previous_snapshot = collect_snapshot(process_limit, connection_limit)
     print("Initial snapshot collected.")
+    run_detection(previous_snapshot)
 
     while not stop_requested:
         time.sleep(interval)
@@ -406,6 +413,7 @@ def run_continuous_monitor(process_limit: int, connection_limit: int, interval: 
                 print(f"Persistence: {inserted} inserted, {deduplicated} deduplicated")
             except Exception as exc:
                 print(f"Event persistence failed: {type(exc).__name__}: {exc}")
+            run_detection(current_snapshot, differences)
             previous_snapshot = current_snapshot
         except Exception as exc:
             print(f"Monitoring cycle failed: {type(exc).__name__}: {exc}")
@@ -420,8 +428,8 @@ def positive_int(value: str) -> int:
 
 def main():
     parser = argparse.ArgumentParser(description="Continuous Sentinel snapshot monitor")
-    parser.add_argument("--process-limit", type=positive_int, default=settings.argp_process_limit)
-    parser.add_argument("--connection-limit", type=positive_int, default=settings.argp_connection_limit)
+    parser.add_argument("--process-limit", type=positive_int, default=None)
+    parser.add_argument("--connection-limit", type=positive_int, default=None)
     parser.add_argument("--interval", type=positive_int, default=settings.monitoring_interval)
     args = parser.parse_args()
     run_continuous_monitor(args.process_limit, args.connection_limit, args.interval)

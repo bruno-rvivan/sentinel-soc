@@ -58,6 +58,9 @@ def differences_to_events(differences: dict) -> list[dict]:
                     "name": process.get("name"),
                     "executable": process.get("executable"),
                     "create_time": process.get("create_time"),
+                    "ppid": process.get("ppid"),
+                    "username": process.get("username"),
+                    "cmdline": process.get("cmdline"),
                 },
                 observed_at,
             )
@@ -76,26 +79,13 @@ def differences_to_events(differences: dict) -> list[dict]:
             )
         )
 
-    for change in processes.get("status_changed", []):
-        events.append(
-            _event(
-                "process_status_changed",
-                "process_snapshot",
-                f"Process status changed: {change.get('name') or 'unknown'}",
-                "low",
-                "The process status changed between snapshots.",
-                change,
-                observed_at,
-            )
-        )
-
     for change in processes.get("name_changed", []) + processes.get("exe_changed", []):
         events.append(
             _event(
                 "process_identity_changed",
                 "process_snapshot",
                 f"Process identity changed: {change.get('name') or 'unknown'}",
-                "high",
+                "low",
                 "A process retained an identity while its name or executable changed.",
                 change,
                 observed_at,

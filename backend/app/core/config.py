@@ -24,8 +24,7 @@ class Settings(BaseSettings):
     connection_limit: int = 200
     monitoring_interval: int = 30  # segundos
 
-    argp_process_limit: int = 30
-    argp_connection_limit: int = 200
+    detection_allowlist: list[str] = []  # caminhos de executáveis confiáveis
     event_dedup_window_seconds: int = 300
 
     @field_validator("database_url", mode="before")
