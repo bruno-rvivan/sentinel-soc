@@ -22,6 +22,8 @@ class Settings(BaseSettings):
 
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
+    groq_temperature: float = 0.2
+    groq_max_tokens: int = 1024
 
     process_limit: int = 100
     connection_limit: int = 200
